@@ -1,43 +1,43 @@
 # Offline Caching Proxy Server
 
-שרת פרוקסי שמיירט את כל תעבורת HTTP/HTTPS של הדפדפן, שומר את התגובות בקאש, ומשרת אותן באופליין.
-**הקבצים נשארים עם URL-ים רגילים** – אין צורך לשנות שום דבר בקוד.
+A proxy server that intercepts all HTTP/HTTPS traffic from the browser, caches the responses, and serves them offline.
+**Files remain with regular URLs** – no need to change anything in the code.
 
-## התקנה
+## Installation
 
 ```bash
 npm install
 ```
 
-## הפעלה
+## Run
 
 ```bash
 npm start
 ```
 
-## הגדרת הדפדפן (3 צעדים)
+## Browser configuration (3 steps)
 
-### 1. התקן את תעודת ה-CA
+### 1. Install the CA certificate
 
-השרת מנפיק תעודת SSL דינמית לכל דומיין (MITM) כדי לקרוא ולשמור תעבורת HTTPS.
-צריך להתקין את תעודת הבסיס (CA) בדפדפן/מערכת:
+The server issues a dynamic SSL certificate per domain (MITM) to read and store HTTPS traffic.
+You need to install the root certificate (CA) in your browser/system:
 
-- גלוש ל: `http://localhost:8080/__proxy__/ca.crt`
-- או מצא את הקובץ ב: `certs/ca.crt.pem`
+- Browse to: `http://localhost:8080/__proxy__/ca.crt`
+- Or find the file in: `certs/ca.crt.pem`
 
 **Chrome/Edge (Windows):**
-1. פתח Settings → Privacy and Security → Security → Manage certificates
-2. בלשונית "Trusted Root Certification Authorities" לחץ Import
-3. בחר את הקובץ `ca.crt.pem`
+1. Open Settings → Privacy and Security → Security → Manage certificates
+2. In the "Trusted Root Certification Authorities" tab, click Import
+3. Select the file `ca.crt.pem`
 
 **Firefox:**
-1. פתח Settings → Privacy & Security → Certificates → View Certificates
-2. בלשונית "Authorities" לחץ Import
-3. בחר את הקובץ וסמן "Trust this CA to identify websites"
+1. Open Settings → Privacy & Security → Certificates → View Certificates
+2. In the "Authorities" tab, click Import
+3. Select the file and check "Trust this CA to identify websites"
 
-### 2. הגדר פרוקסי בדפדפן
+### 2. Configure a proxy in your browser
 
-הגדר פרוקסי HTTP ו-HTTPS (SSL) לכתובת:
+Configure an HTTP and HTTPS (SSL) proxy to:
 
 ```
 localhost:8080
@@ -45,62 +45,63 @@ localhost:8080
 
 **Chrome/Edge (Windows):**
 - Settings → System → Open proxy settings → Manual proxy → `localhost:8080`
-- או השתמש בתוסף כמו [SwitchyOmega](https://chrome.google.com/webstore/detail/proxy-switchyomega)
+- or run chrome `chrome --proxy-server="http://127.0.0.1:8080"`
+- Or use In an extension like [SwitchyOmega](https://chrome.google.com/webstore/detail/proxy-switchyomega)
 
 **Firefox:**
-- Settings → Network Settings → Manual proxy: `localhost:8080` (גם HTTP וגם HTTPS)
+- Settings → Network Settings → Manual proxy: `localhost:8080` (both HTTP and HTTPS)
 
-### 3. גלוש רגיל
+### 3. Browse normally
 
-עכשיו גלוש לאתר שלך כרגיל. כל המשאבים החיצוניים (JS, CSS, תמונות) יורדים ונשמרים אוטומטית.
+Now browse your website as usual. All external resources (JS, CSS, images) are downloaded and saved automatically.
 
-**נתק את האינטרנט** – וכל מה שנשמר בקאש ימשיך לעבוד!
+**Disconnect the internet** – and everything cached will continue to work!
 
-## איך זה עובד
+## How it works
 
 ```
-Browser  ──proxy──>  Offline Server  ──fetch──>  Internet
-                         │
-                    [Cache on disk]
-                         │
-Browser  <─────────  Serves from cache (online or offline)
+Browser ──proxy──> Offline Server ──fetch──> Internet
+│
+[Cache on disk]
+│
+Browser <───────── Serves from cache (online or offline)
 ```
 
-- **HTTP:** השרת מיירט בקשות ושומר את התגובות
-- **HTTPS:** השרת מבצע MITM (עם תעודה דינמית) כדי לקרוא ולשמור תוכן
-- **אופליין:** אם הבקשה נכשלת, השרת מחזיר מהקאש
+- **HTTP:** The server intercepts requests and saves the responses
+- **HTTPS:** The server performs MITM (with a dynamic certificate) to read and save content
+- **Offline:** If the request fails, the server returns from the cache
 
 ## API
 
-| Endpoint | תיאור |
-|----------|-------|
-| `GET /__proxy__/ca.crt` | הורדת תעודת הבסיס (CA) |
-| `GET /__proxy__/status` | מצב השרת ומספר קבצים בקאש |
-| `POST /__proxy__/clear-cache` | ניקוי הקאש |
+| Endpoint | Description |
+|-----|------|
+| `GET /__proxy__/ca.crt` | Download the root certificate (CA) |
+| `GET /__proxy__/status` | Server status and number of files in the cache |
+| `POST /__proxy__/clear-cache` | Clear the cache |
 
-## משתני סביבה
+## Environment variables
 
-| משתנה | ברירת מחדל | תיאור |
-|-------|-----------|-------|
-| `PORT` | `8080` | פורט השרת/פרוקסי |
-| `STATIC_DIR` | `./public` | תיקיית קבצים סטטיים (גלישה ישירה) |
-| `CACHE_DIR` | `./cache` | תיקיית הקאש |
-| `CERTS_DIR` | `./certs` | תיקיית תעודות SSL |
+| Variable | Default | Description |
+|------|-----------|------|
+| `PORT` | `8080` | Server/Proxy Port |
+| `STATIC_DIR` | `./public` | Static Files Folder (Direct Browsing) |
+| `CACHE_DIR` | `./cache` | Cache Folder |
+| `CERTS_DIR` | `./certs` | SSL Certificates Folder |
 
-## מבנה
+## Structure
 
 ```
 offline-server/
-├── server.js          # השרת + פרוקסי + MITM
+├── server.js # Server + Proxy + MITM
 ├── package.json
-├── public/            # קבצים סטטיים (גישה ישירה ללא פרוקסי)
-│   └── index.html
-├── cache/             # קאש אוטומטי לפי protocol/host/path
-│   ├── https/
-│   │   ├── cdn.jsdelivr.net/...
-│   │   └── unpkg.com/...
-│   └── http/...
-└── certs/             # תעודות SSL
-    ├── ca.key.pem     # מפתח פרטי של CA
-    └── ca.crt.pem     # תעודת CA (להתקנה בדפדפן)
+├── public/ # Static files (direct access without proxy)
+│ └── index.html
+├── cache/ # Automatic cache by protocol/host/path
+│ ├── https/
+│ │ ├── cdn.jsdelivr.net/...
+│ │ └── unpkg.com/...
+│ └── http/...
+└── certs/ # SSL certificates
+├── ca.key.pem # CA private key
+└── ca.crt.pem # CA certificate (for installation in browser)
 ```
