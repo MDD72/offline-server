@@ -18,7 +18,7 @@
 ## Installation
 
 ```bash
-git clone https://github.com/user/offline-server
+git clone https://github.com/MDD72/offline-server
 cd offline-server
 npm install
 ```
