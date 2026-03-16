@@ -18,31 +18,55 @@
 ## Installation
 
 ```bash
-git clone https://github.com/user/offline-server.git
+git clone https://github.com/user/offline-server
 cd offline-server
 npm install
 ```
 
-## Quick Start (recommended)
+## Running the server
 
-Launch the server and Chrome together — no manual configuration needed:
+There are two ways to run the server:
+
+---
+
+### Option 1 — Recommended: Launch with Chrome (`-b`)
 
 ```bash
-node server.js --chrome
+node server.js -b
 ```
 
+Or with npm:
+
+```bash
+npm run start:chrome
+```
+
+**That's it.** No other configuration needed.
+
 This automatically:
-- Starts the proxy server on `localhost:8080`
-- Launches Chrome with proxy settings and certificate trust pre-configured
+- Starts the proxy on `localhost:8080`
+- Opens Chrome with proxy settings and certificate trust pre-configured
 - Shuts down the server when Chrome is closed
 
-## Usage
+> Chrome mode uses `--ignore-certificate-errors-spki-list` to trust the CA certificate without any OS-level installation.
+
+---
+
+### Option 2 — Manual setup (other browsers or custom config)
+
+```bash
+node server.js
+```
+
+Or with npm:
 
 ```bash
 npm start
 ```
 
-Then follow the manual browser configuration steps below.
+The server starts on `localhost:8080`. You then need to configure your browser manually — see [Manual Browser Configuration](#manual-browser-configuration) below.
+
+---
 
 ## CLI Options
 
@@ -62,14 +86,14 @@ Options:
 ### Examples
 
 ```bash
-# Launch with Chrome (easiest)
+# Recommended: launch with Chrome (no other config needed)
 node server.js -b
 
 # Custom port and cache directory
 node server.js -p 3000 -c ./my-cache
 
-# Custom Chrome path
-node server.js --chrome --chrome-path "C:\Program Files\Google\Chrome\Application\chrome.exe"
+# Custom Chrome executable path
+node server.js -b --chrome-path "C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 # Use environment variables
 PORT=9090 CACHE_DIR=./data node server.js
@@ -77,7 +101,7 @@ PORT=9090 CACHE_DIR=./data node server.js
 
 ## Manual Browser Configuration
 
-If not using `--chrome`, you need to configure your browser manually:
+> Only needed when **not** using the `-b` flag.
 
 ### 1. Install the CA certificate
 
@@ -85,7 +109,7 @@ The server issues a dynamic SSL certificate per domain (MITM) to read and store 
 You need to install the root certificate (CA) in your browser/system:
 
 - Browse to: `http://localhost:8080/__proxy__/ca.crt`
-- Or find the file in: `certs/ca.crt.pem`
+- Or find the file at: `certs/ca.crt.pem`
 
 **Chrome/Edge (Windows):**
 1. Open Settings → Privacy and Security → Security → Manage certificates
@@ -97,9 +121,9 @@ You need to install the root certificate (CA) in your browser/system:
 2. In the "Authorities" tab, click Import
 3. Select the file and check "Trust this CA to identify websites"
 
-### 2. Configure a proxy in your browser
+### 2. Configure the proxy in your browser
 
-Configure an HTTP and HTTPS (SSL) proxy to:
+Set both HTTP and HTTPS proxy to:
 
 ```
 localhost:8080
@@ -107,7 +131,7 @@ localhost:8080
 
 **Chrome/Edge (Windows):**
 - Settings → System → Open proxy settings → Manual proxy → `localhost:8080`
-- or run Chrome with: `chrome --proxy-server="http://127.0.0.1:8080"`
+- Or run Chrome with: `chrome --proxy-server="http://127.0.0.1:8080"`
 - Or use an extension like [SwitchyOmega](https://chrome.google.com/webstore/detail/proxy-switchyomega)
 
 **Firefox:**
@@ -115,9 +139,9 @@ localhost:8080
 
 ### 3. Browse normally
 
-Now browse your website as usual. All external resources (JS, CSS, images) are downloaded and saved automatically.
+Browse your website as usual. All resources (JS, CSS, images) are downloaded and saved automatically.
 
-**Disconnect the internet** — and everything cached will continue to work!
+**Disconnect the internet** — and everything cached will continue to work.
 
 ## How it works
 
@@ -131,15 +155,14 @@ Browser ◄─────── Serves from cache (online or offline)
 
 - **HTTP:** The server intercepts requests and saves the responses
 - **HTTPS:** The server performs MITM (with a dynamic certificate) to read and save content
-- **Offline:** If the request fails, the server returns from the cache
-- **Chrome mode (`-b`):** Uses `--ignore-certificate-errors-spki-list` to trust the CA without OS-level installation
+- **Offline:** If a request fails, the server returns the cached response
 
 ## API
 
 | Endpoint | Description |
 |---|---|
-| `GET /__proxy__/ca.crt` | Download the root certificate (CA) |
-| `GET /__proxy__/status` | Server status and number of files in the cache |
+| `GET /__proxy__/ca.crt` | Download the root CA certificate |
+| `GET /__proxy__/status` | Server status and cache file count |
 | `POST /__proxy__/clear-cache` | Clear the cache |
 
 ## Environment variables
@@ -148,10 +171,10 @@ CLI arguments take priority over environment variables.
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `8080` | Server/Proxy Port |
-| `STATIC_DIR` | `./public` | Static Files Folder (Direct Browsing) |
-| `CACHE_DIR` | `./cache` | Cache Folder |
-| `CERTS_DIR` | `./certs` | SSL Certificates Folder |
+| `PORT` | `8080` | Server/Proxy port |
+| `STATIC_DIR` | `./public` | Static files directory |
+| `CACHE_DIR` | `./cache` | Cache directory |
+| `CERTS_DIR` | `./certs` | SSL certificates directory |
 
 ## Project structure
 
@@ -169,8 +192,8 @@ offline-server/
 │   └── http/...
 └── certs/             # SSL certificates (auto-generated)
     ├── ca.key.pem     # CA private key
-    ├── ca.crt.pem     # CA certificate (for installation in browser)
-    └── chrome-profile/ # Chrome user data dir (when using -b)
+    ├── ca.crt.pem     # CA certificate (install in browser for manual setup)
+    └── chrome-profile/ # Chrome user data dir (used by -b flag)
 ```
 
 ## Security notice
@@ -186,7 +209,7 @@ This tool performs **MITM (Man-In-The-Middle) interception** on HTTPS traffic. I
 
 This tool **only works for fully static websites** — sites where the server returns the same HTML/CSS/JS files every time.
 
-It will **not work** for dynamic sites (e.g., Gmail, Facebook, web apps with authentication) because:
+It will **not work** for dynamic sites (e.g., mail, bank, web apps with authentication) because:
 - Dynamic sites return different content based on cookies, sessions, or API calls
 - The cache stores the raw response as-is — a page that requires login will cache the login screen, not the content behind it
 - AJAX/fetch requests with unique parameters will not match cached entries
