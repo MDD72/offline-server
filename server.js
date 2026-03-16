@@ -5,14 +5,52 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { URL } = require("url");
+const { execFile } = require("child_process");
 const express = require("express");
 const forge = require("node-forge");
 
+// ─── CLI Argument Parsing ────────────────────────────────────
+function parseArgs(argv) {
+  const args = { chrome: false };
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if ((arg === "--cache-dir" || arg === "-c") && argv[i + 1]) {
+      args.cacheDir = argv[++i];
+    } else if ((arg === "--static-dir" || arg === "-s") && argv[i + 1]) {
+      args.staticDir = argv[++i];
+    } else if ((arg === "--port" || arg === "-p") && argv[i + 1]) {
+      args.port = parseInt(argv[++i], 10);
+    } else if ((arg === "--certs-dir") && argv[i + 1]) {
+      args.certsDir = argv[++i];
+    } else if (arg === "--chrome" || arg === "-b" || arg === "--launch-chrome") {
+      args.chrome = true;
+    } else if ((arg === "--chrome-path") && argv[i + 1]) {
+      args.chromePath = argv[++i];
+    } else if (arg === "--help" || arg === "-h") {
+      console.log(`Usage: node server.js [options]
+
+Options:
+  -p, --port <port>         Port to listen on (default: 8080, env: PORT)
+  -s, --static-dir <dir>    Static files directory (default: ./public, env: STATIC_DIR)
+  -c, --cache-dir <dir>     Cache directory (default: ./cache, env: CACHE_DIR)
+      --certs-dir <dir>     Certificates directory (default: ./certs, env: CERTS_DIR)
+  -b, --chrome              Launch Chrome with proxy and certificate settings
+      --chrome-path <path>  Path to Chrome executable (auto-detected if omitted)
+  -h, --help                Show this help message
+`);
+      process.exit(0);
+    }
+  }
+  return args;
+}
+
+const cliArgs = parseArgs(process.argv);
+
 // ─── Configuration ───────────────────────────────────────────
-const PORT = parseInt(process.env.PORT || "8080", 10);
-const STATIC_DIR = path.resolve(process.env.STATIC_DIR || "./public");
-const CACHE_DIR = path.resolve(process.env.CACHE_DIR || "./cache");
-const CERTS_DIR = path.resolve(process.env.CERTS_DIR || "./certs");
+const PORT = cliArgs.port || parseInt(process.env.PORT || "8080", 10);
+const STATIC_DIR = path.resolve(cliArgs.staticDir || process.env.STATIC_DIR || "./public");
+const CACHE_DIR = path.resolve(cliArgs.cacheDir || process.env.CACHE_DIR || "./cache");
+const CERTS_DIR = path.resolve(cliArgs.certsDir || process.env.CERTS_DIR || "./certs");
 
 [STATIC_DIR, CACHE_DIR, CERTS_DIR].forEach((d) =>
   fs.mkdirSync(d, { recursive: true })
@@ -89,6 +127,72 @@ function getOrCreateCA() {
 }
 
 const ca = getOrCreateCA();
+
+// ─── SPKI Hash (for Chrome --ignore-certificate-errors-spki-list) ──
+function getSpkiHash() {
+  // Use native crypto for reliable DER encoding of the SubjectPublicKeyInfo
+  const pubKey = crypto.createPublicKey(ca.certPem);
+  const spkiDer = pubKey.export({ type: "spki", format: "der" });
+  return crypto.createHash("sha256").update(spkiDer).digest("base64");
+}
+
+// ─── Chrome Launcher ─────────────────────────────────────────
+function findChromePath() {
+  const candidates = process.platform === "win32" ? [
+    path.join(process.env["PROGRAMFILES"] || "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"),
+    path.join(process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"),
+    path.join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
+  ] : process.platform === "darwin" ? [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  ] : [
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/chromium",
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+function launchChrome() {
+  const spkiHash = getSpkiHash();
+  const chromePath = cliArgs.chromePath || findChromePath();
+  if (!chromePath) {
+    console.error("[CHROME]   Chrome not found. Use --chrome-path to specify the path.");
+    return;
+  }
+  const userDataDir = path.join(CERTS_DIR, "chrome-profile");
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const chromeArgs = [
+    `--proxy-server=http://127.0.0.1:${PORT}`,
+    `--ignore-certificate-errors-spki-list=${spkiHash}`,
+    `--user-data-dir=${userDataDir}`,
+    `--disable-background-networking`,
+    `--disable-sync`,
+    `--disable-component-update`,
+    `--disable-domain-reliability`,
+    `--disable-features=MediaRouter`,
+    `--disable-breakpad`,
+    `--no-pings`,
+    `--disable-client-side-phishing-detection`,
+    `--disable-default-apps`,
+    `--disable-extensions`,
+    `--metrics-recording-only`,
+    `--no-first-run`,
+    `--disable-backgrounding-occluded-windows`,
+    `http://127.0.0.1:${PORT}`,
+  ];
+  console.log(`[CHROME]   Launching: ${chromePath}`);
+  console.log(`[CHROME]   SPKI hash: ${spkiHash}`);
+  console.log(`[CHROME]   Proxy:     http://127.0.0.1:${PORT}`);
+  const child = execFile(chromePath, chromeArgs, { windowsHide: false });
+  child.on("error", (err) => {
+    console.error(`[CHROME]   Failed to launch: ${err.message}`);
+  });
+  child.on("exit", (code) => {
+    console.log(`[CHROME]   Chrome exited (code ${code}). Shutting down server...`);
+    process.exit(0);
+  });
+}
 
 // ─── Dynamic Host Certificate Generation ────────────────────
 const hostCertCache = new Map();
@@ -383,11 +487,12 @@ server.on("connect", (req, clientSocket, head) => {
   // Generate a certificate for this host signed by our CA
   const hostCert = getHostCert(hostname);
 
-  // Upgrade the raw socket to TLS (MITM)
+  // Upgrade the raw socket to TLS (MITM) – include full cert chain so
+  // Chrome can match the CA's SPKI hash via --ignore-certificate-errors-spki-list
   const tlsSocket = new tls.TLSSocket(clientSocket, {
     isServer: true,
     key: hostCert.key,
-    cert: hostCert.cert,
+    cert: hostCert.cert + ca.certPem,
   });
 
   tlsSocket.on("error", (err) => {
@@ -408,28 +513,44 @@ server.on("connect", (req, clientSocket, head) => {
 // ─── Start ──────────────────────────────────────────────────
 server.listen(PORT, () => {
   const certPath = path.join(CERTS_DIR, "ca.crt.pem");
+  const mode = cliArgs.chrome ? "Chrome (auto-launch)" : "Manual proxy setup";
   console.log(`
 ╔═══════════════════════════════════════════════════════════╗
 ║            Offline Caching Proxy Server                   ║
 ╠═══════════════════════════════════════════════════════════╣
 ║                                                           ║
-║  Proxy address:  localhost:${PORT}                           ║
-║  Static files:   ${STATIC_DIR}
-║  Cache dir:      ${CACHE_DIR}
+║  Mode:           ${mode.padEnd(41)}║
+║  Proxy address:  localhost:${String(PORT).padEnd(31)}║
+║  Static files:                                            ║
+║       ${STATIC_DIR.padEnd(52)}║
+║  Cache dir:                                               ║
+║       ${CACHE_DIR.padEnd(52)}║
+║  Certs dir:                                               ║
+║       ${CERTS_DIR.padEnd(52)}║
 ║                                                           ║
 ╠═══════════════════════════════════════════════════════════╣
-║  Setup:                                                   ║
+${cliArgs.chrome ? `║                                                           ║
+║  Chrome will launch automatically with proxy & cert       ║
+║  settings. Closing Chrome will stop the server.           ║
+║                                                           ║` : `║  Setup:                                                   ║
 ║                                                           ║
 ║  1. Install the CA certificate in your browser/OS:        ║
-║     http://localhost:${PORT}/__proxy__/ca.crt                ║
-║     Or from file: ${certPath}
+║     http://localhost:${String(PORT).padEnd(37)}║
+║              /__proxy__/ca.crt                            ║
+║     Or from file: ${certPath.padEnd(38)}║
 ║                                                           ║
-║  2. Set your browser HTTP proxy to: localhost:${PORT}        ║
+║  2. Set your browser HTTP proxy to: localhost:${String(PORT).padEnd(11)}║
 ║     (Also set HTTPS proxy to the same address)            ║
 ║                                                           ║
-║  3. Browse normally - all resources are auto-cached!      ║
-║  4. Go offline - cached resources keep working!           ║
+║  3. Or run with -b to auto-launch Chrome with proxy       ║
 ║                                                           ║
+║  4. Browse normally - all resources are auto-cached!      ║
+║  5. Go offline - cached resources keep working!           ║
+║                                                           ║`}
 ╚═══════════════════════════════════════════════════════════╝
   `);
+
+  if (cliArgs.chrome) {
+    launchChrome();
+  }
 });
