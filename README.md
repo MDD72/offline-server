@@ -17,6 +17,8 @@
 
 ## Installation
 
+Requires [Node.js](https://nodejs.org/) v16 or higher.
+
 ```bash
 git clone https://github.com/MDD72/offline-server
 cd offline-server
@@ -105,43 +107,15 @@ PORT=9090 CACHE_DIR=./data node server.js
 
 ### 1. Install the CA certificate
 
-The server issues a dynamic SSL certificate per domain (MITM) to read and store HTTPS traffic.
-You need to install the root certificate (CA) in your browser/system:
+Download the CA certificate from `http://localhost:8080/__proxy__/ca.crt` (or find it at `certs/ca.crt.pem`) and install it as a trusted root CA in your browser or OS.
 
-- Browse to: `http://localhost:8080/__proxy__/ca.crt`
-- Or find the file at: `certs/ca.crt.pem`
+### 2. Configure the proxy
 
-**Chrome/Edge (Windows):**
-1. Open Settings → Privacy and Security → Security → Manage certificates
-2. In the "Trusted Root Certification Authorities" tab, click Import
-3. Select the file `ca.crt.pem`
-
-**Firefox:**
-1. Open Settings → Privacy & Security → Certificates → View Certificates
-2. In the "Authorities" tab, click Import
-3. Select the file and check "Trust this CA to identify websites"
-
-### 2. Configure the proxy in your browser
-
-Set both HTTP and HTTPS proxy to:
-
-```
-localhost:8080
-```
-
-**Chrome/Edge (Windows):**
-- Settings → System → Open proxy settings → Manual proxy → `localhost:8080`
-- Or run Chrome with: `chrome --proxy-server="http://127.0.0.1:8080"`
-- Or use an extension like [SwitchyOmega](https://chrome.google.com/webstore/detail/proxy-switchyomega)
-
-**Firefox:**
-- Settings → Network Settings → Manual proxy: `localhost:8080` (both HTTP and HTTPS)
+Set your browser's HTTP and HTTPS proxy to `localhost:8080`.
 
 ### 3. Browse normally
 
-Browse your website as usual. All resources (JS, CSS, images) are downloaded and saved automatically.
-
-**Disconnect the internet** — and everything cached will continue to work.
+Browse your website as usual — all resources are cached automatically. **Disconnect the internet** and everything cached will continue to work.
 
 ## How it works
 
